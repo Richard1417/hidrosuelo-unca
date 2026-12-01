@@ -34,6 +34,7 @@
       color: var(--texto);
       padding-bottom: 44px;
       font-variant-numeric: tabular-nums;
+      overflow-x: hidden;
     }
 
     /* Encabezado con píldoras clicables */
@@ -314,7 +315,7 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 10px;
       margin-bottom: 14px;
     }
     .card-titulo {
@@ -525,14 +526,57 @@
       line-height: 1.42;
     }
 
-    /* Gráfico largo */
+    /* SOLO CUADRO DE LA GRÁFICA: Más ancho y alto */
     .card-grafico {
+      width: min(98vw, 1860px);
+      position: relative;
+      left: 50%;
+      transform: translateX(-50%);
       margin-bottom: 18px;
+      padding: 20px 22px 18px;
+    }
+    .grafico-controles-derecha {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+    .selector-periodo {
+      display: inline-flex;
+      align-items: center;
+      background: #f1f5f9;
+      border: 1px solid #cbd5e1;
+      border-radius: 11px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .btn-periodo {
+      padding: 6px 14px;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: #475569;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .btn-periodo:hover {
+      background: #e2e8f0;
+      color: var(--verde-oscuro);
+    }
+    .btn-periodo.active {
+      background: var(--verde-medio);
+      color: #ffffff;
+      box-shadow: 0 2px 6px rgba(21, 128, 61, 0.25);
     }
     .chart-wrapper {
       position: relative;
-      height: 360px;
+      height: 440px;
       width: 100%;
+    }
+    @media (max-width: 600px) {
+      .chart-wrapper { height: 320px; }
     }
 
     /* Tabla Histórica */
@@ -743,11 +787,18 @@
     </div>
   </div>
 
-  <!-- BLOQUE 3: GRÁFICA LARGA CON % EN SUS NÚMEROS -->
+  <!-- BLOQUE 3: GRÁFICA LARGA Y ANCHA CON SELECTOR: DÍA (24 HORAS), SEMANA (7 DÍAS) Y MES -->
   <div class="card card-grafico">
     <div class="card-titulo-row">
       <div class="card-titulo">📈 Curva de Humedad e Infiltración en la Parcela</div>
-      <span id="badgeRangoGrafico" class="badge badge-ok">Franja verde = humedad ideal para Papa (30% – 55%)</span>
+      <div class="grafico-controles-derecha">
+        <div class="selector-periodo" role="group" aria-label="Escala de tiempo en el eje X">
+          <button type="button" class="btn-periodo active" data-periodo="dia" onclick="cambiarPeriodoGrafico('dia')">Día (24h)</button>
+          <button type="button" class="btn-periodo" data-periodo="semana" onclick="cambiarPeriodoGrafico('semana')">Semana (7d)</button>
+          <button type="button" class="btn-periodo" data-periodo="mes" onclick="cambiarPeriodoGrafico('mes')">Mes</button>
+        </div>
+        <span id="badgeRangoGrafico" class="badge badge-ok">Franja verde = humedad ideal para Papa (30% – 55%)</span>
+      </div>
     </div>
     <div class="chart-wrapper">
       <canvas id="graficoHumedad"></canvas>
@@ -793,6 +844,7 @@
 <script>
   const URL_APPS_SCRIPT = "https://script.google.com/macros/s/AKfycby2eIpnbuc-tSU_1ZoqZ50373bjqltFlX2Syw9VSfPDjRvBPVd1JRfv3hiPCNksmyTayw/exec";
   let modoActual = "vivo";
+  let periodoGrafico = "dia"; // 'dia' | 'semana' | 'mes'
   let registros = [];
   let chartInstancia = null;
   let datosTelemetriaActual = null;
@@ -809,6 +861,8 @@
     2: "Arenosa (filtra rápido)",
     3: "Arcillosa (tierra gredosa)"
   };
+
+  const DIAS_CORTOS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
 
   // Umbral mínimo válido de ADC (~0.45 V). Si baja de aquí, es caída de batería, no 100% saturado.
   const ADC_MINIMO_VALIDO = 550;
@@ -1051,7 +1105,8 @@
     try {
       const [d, m, y] = fechaStr.split("/").map(Number);
       const [hh, mm, ss] = horaStr.split(":").map(Number);
-      return new Date(y, m - 1, d, hh, mm, ss || 0);
+      if (!y || !m || !d) return null;
+      return new Date(y, m - 1, d, hh || 0, mm || 0, ss || 0);
     } catch (e) {
       return null;
     }
@@ -1061,8 +1116,10 @@
     if (modoActual !== "vivo") return;
     const badge = document.getElementById("badgeEstado");
     try {
-      const resp = await fetch(URL_APPS_SCRIPT);
-      const data = await resp.json();
+      const resp = await fetch(`${URL_APPS_SCRIPT}?limite=4500&t=${Date.now()}`);
+      const payload = await resp.json();
+      const data = Array.isArray(payload) ? payload : (payload.lecturas || payload.data || []);
+
       registros = data.map(r => {
         const crudoVal = Number(r.crudo) || 0;
         const humVal = crudoVal < ADC_MINIMO_VALIDO ? 0 : (Number(r.humedad) || 0);
@@ -1076,7 +1133,7 @@
           rssi: r.rssi !== undefined ? r.rssi : null,
           temp: r.temp !== undefined ? r.temp : null,
           uptime: r.uptime !== undefined ? r.uptime : null,
-          suelo: r.suelo || 1
+          suelo: r.tipoSuelo || r.suelo || 1
         };
       }).reverse();
 
@@ -1113,16 +1170,31 @@
     };
   }
 
+  // Genera 30 días de historial realista de Huamachuco para probar Día (24h), Semana (7d) y Mes
   function iniciarSimulacionManual() {
     const ahora = new Date();
     const base = [];
-    for (let i = 19; i >= 1; i--) {
-      const t = new Date(ahora.getTime() - i * 300 * 1000);
-      const h = 42.0 + Math.sin(i * 0.35) * 10;
-      base.push(crearRegistroSimulado(h, t, (20 - i) * 300));
+    const totalHoras = 30 * 24;
+    let hSim = 44.0;
+
+    for (let i = totalHoras; i >= 1; i--) {
+      const t = new Date(ahora.getTime() - i * 3600 * 1000);
+      const horaDia = t.getHours();
+      const diaIdx = Math.floor(i / 24);
+
+      if (diaIdx % 6 === 2 && horaDia === 16) {
+        hSim = Math.min(62.0, hSim + 24.0);
+      } else if (diaIdx % 9 === 4 && (horaDia === 15 || horaDia === 16)) {
+        hSim = Math.min(82.0, hSim + 19.0);
+      } else {
+        const perdida = (horaDia >= 10 && horaDia <= 16) ? 0.55 : 0.16;
+        hSim = Math.max(23.0, hSim - perdida);
+      }
+      base.push(crearRegistroSimulado(hSim, t, (totalHoras - i + 1) * 3600));
     }
+
     const valInicial = Number(document.getElementById("sliderSimHumedad").value) || 42;
-    base.push(crearRegistroSimulado(valInicial, ahora, 6000));
+    base.push(crearRegistroSimulado(valInicial, ahora, (totalHoras + 1) * 3600));
     registros = base.reverse();
     renderizarTodo();
   }
@@ -1134,7 +1206,6 @@
     const nuevoUptime = (registros[0]?.uptime || 6000) + 60;
     const nuevoReg = crearRegistroSimulado(hum, new Date(), nuevoUptime);
     registros.unshift(nuevoReg);
-    if (registros.length > 50) registros.pop();
     renderizarTodo();
   }
 
@@ -1172,6 +1243,14 @@
 
       cargarDatosVivo();
     }
+  }
+
+  function cambiarPeriodoGrafico(nuevoPeriodo) {
+    periodoGrafico = nuevoPeriodo;
+    document.querySelectorAll(".btn-periodo").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.periodo === nuevoPeriodo);
+    });
+    renderizarGrafico();
   }
 
   function actualizarPildorasEncabezado(actual) {
@@ -1234,7 +1313,6 @@
     document.getElementById("subRangoCultivo").textContent = `Ideal ${cultivo}: ${rango.min}% – ${rango.opt}%`;
     document.getElementById("badgeRangoGrafico").textContent = `Franja verde = humedad ideal para ${cultivo} (${rango.min}% – ${rango.opt}%)`;
 
-    // Actualizar medidor horizontal segmentado según el rango de la especie
     document.getElementById("segSeco").style.width = `${rango.min}%`;
     document.getElementById("segIdeal").style.width = `${rango.opt - rango.min}%`;
     document.getElementById("segSaturado").style.width = `${100 - rango.opt}%`;
@@ -1249,18 +1327,15 @@
     document.getElementById("tituloEstadoCampo").textContent = estado.titulo;
     document.getElementById("marcadorPin").style.left = `${pct}%`;
 
-    // Análisis del Suelo + Etiquetas de Infiltración y Saturación
     document.getElementById("kpiDiagnostico").textContent = obtenerAnalisisSuelo(actual.humedad, actual.crudo, cultivo);
     document.getElementById("badgeCondicionSuelo").textContent = estado.pill;
     document.getElementById("badgeCondicionSuelo").className = "badge " + estado.clase;
     document.getElementById("tagInfiltracion").textContent = estado.infiltracion;
     document.getElementById("tagSaturacion").textContent = estado.saturacion;
 
-    // Consejos para la chacra (al lado)
     const consejos = obtenerConsejosChacra(actual.humedad, actual.crudo, cultivo);
     document.getElementById("listaRecomendaciones").innerHTML = consejos.map(c => `<li>${c}</li>`).join("");
 
-    // Cuentas del agua
     let ritmoTexto = "Parejo";
     let ritmoSub = "Sin cambios bruscos por hora";
     let cuandoRegar = actual.humedad < rango.min && !esBateriaBaja ? "Hoy mismo" : "No requiere aún";
@@ -1309,7 +1384,6 @@
     document.getElementById("kpiProximoHora").textContent = cuandoRegar;
     document.getElementById("kpiProximoRiego").textContent = cuandoSub;
 
-    // Detector de lluvia o riego
     let eventoEncontrado = null;
     for (let i = 0; i < registros.length - 1; i++) {
       const rNew = registros[i];
@@ -1330,7 +1404,6 @@
       document.getElementById("kpiEventoDetalle").textContent = "Sin lluvia ni riego reciente";
     }
 
-    // Infiltración y saturación histórica
     const huboSaturacion = registros.some(r => r.humedad >= 75 && r.crudo >= ADC_MINIMO_VALIDO);
     document.getElementById("kpiDrenaje").textContent = actual.humedad >= 75 && !esBateriaBaja
       ? "Suelo saturado"
@@ -1353,9 +1426,12 @@
   function renderizarTabla() {
     const cultivo = document.getElementById("selectCultivo").value;
     const tbody = document.getElementById("cuerpoTabla");
-    document.getElementById("contadorRegistros").textContent = `${registros.length} lecturas`;
+    const visibles = registros.slice(0, 100);
+    document.getElementById("contadorRegistros").textContent = registros.length > 100
+      ? `${registros.length} lecturas (mostrando últimas 100)`
+      : `${registros.length} lecturas`;
 
-    tbody.innerHTML = registros.map(r => {
+    tbody.innerHTML = visibles.map(r => {
       const esBaja = r.crudo < ADC_MINIMO_VALIDO;
       const diag = obtenerAnalisisSuelo(r.humedad, r.crudo, cultivo);
       const humDisplay = esBaja
@@ -1379,6 +1455,95 @@
         </tr>
       `;
     }).join("");
+  }
+
+  // Agrupa lecturas en bloques de N horas para conservar picos de riego y curvas de infiltración
+  function agruparPorBloquesHoras(ordenados, bloqueHoras, incluirDiaSemana = false) {
+    const grupos = new Map();
+
+    ordenados.forEach(r => {
+      const horaInicio = Math.floor(r.dt.getHours() / bloqueHoras) * bloqueHoras;
+      const dtBloque = new Date(r.dt.getFullYear(), r.dt.getMonth(), r.dt.getDate(), horaInicio, 0, 0);
+      const dd = String(dtBloque.getDate()).padStart(2, "0");
+      const mm = String(dtBloque.getMonth() + 1).padStart(2, "0");
+      const hh = String(dtBloque.getHours()).padStart(2, "0");
+      const diaSem = DIAS_CORTOS[dtBloque.getDay()];
+      const clave = dtBloque.getTime();
+      const label = incluirDiaSemana ? `${diaSem} ${dd}/${mm} ${hh}:00` : `${dd}/${mm} ${hh}:00`;
+
+      if (!grupos.has(clave)) {
+        grupos.set(clave, { label, fechaFull: `${diaSem} ${dd}/${mm} ${hh}:00`, vals: [] });
+      }
+      if (r.crudo >= ADC_MINIMO_VALIDO) {
+        grupos.get(clave).vals.push(r.humedad);
+      }
+    });
+
+    return Array.from(grupos.values());
+  }
+
+  // Agrupa los datos para el Eje X según la escala elegida: Día (24h), Semana (7d) o Mes
+  function prepararSerieGrafico() {
+    if (registros.length === 0) {
+      return { labels: [], valores: [], tooltipsExtra: [], tituloSerie: "Humedad del suelo (%)" };
+    }
+
+    const ordenados = registros
+      .map(r => ({ ...r, dt: parsearFechaHora(r.fecha, r.hora) }))
+      .filter(r => r.dt !== null)
+      .sort((a, b) => a.dt - b.dt);
+
+    if (ordenados.length === 0) {
+      return { labels: [], valores: [], tooltipsExtra: [], tituloSerie: "Humedad del suelo (%)" };
+    }
+
+    const fechaMax = ordenados[ordenados.length - 1].dt;
+
+    // 1. VISTA DÍA (24 HORAS): últimas 24 horas del sensor
+    if (periodoGrafico === "dia") {
+      const limite24h = new Date(fechaMax.getTime() - 24 * 3600 * 1000);
+      const filtrados = ordenados.filter(r => r.dt >= limite24h);
+
+      const mismaHora = filtrados.length > 1 &&
+        filtrados[0].hora.slice(0, 5) === filtrados[filtrados.length - 1].hora.slice(0, 5);
+
+      return {
+        labels: filtrados.map(r => mismaHora ? r.hora : r.hora.slice(0, 5)),
+        valores: filtrados.map(r => r.crudo < ADC_MINIMO_VALIDO ? null : Number(r.humedad.toFixed(1))),
+        tooltipsExtra: filtrados.map(r => `${r.fecha} ${r.hora}`),
+        tituloSerie: "Humedad del suelo (%) — Día (Últimas 24 horas)"
+      };
+    }
+
+    // 2. VISTA SEMANA (7 DÍAS): últimos 7 días agrupados cada 3 horas
+    if (periodoGrafico === "semana") {
+      const limite7d = new Date(fechaMax.getTime() - 7 * 86400 * 1000);
+      const filtrados = ordenados.filter(r => r.dt >= limite7d);
+      const arr = agruparPorBloquesHoras(filtrados, 3, true);
+
+      return {
+        labels: arr.map(g => g.label),
+        valores: arr.map(g => g.vals.length ? Number((g.vals.reduce((a, b) => a + b, 0) / g.vals.length).toFixed(1)) : null),
+        tooltipsExtra: arr.map(g => g.vals.length
+          ? `${g.fechaFull} · Mín: ${Math.min(...g.vals).toFixed(1)}% · Máx: ${Math.max(...g.vals).toFixed(1)}%`
+          : `${g.fechaFull} · Sin lecturas válidas`),
+        tituloSerie: "Curva de humedad cada 3 horas (%) — Semana (Últimos 7 días)"
+      };
+    }
+
+    // 3. VISTA MES (30 DÍAS): últimos 30 días agrupados cada 6 horas
+    const limite30d = new Date(fechaMax.getTime() - 30 * 86400 * 1000);
+    const filtrados = ordenados.filter(r => r.dt >= limite30d);
+    const arr = agruparPorBloquesHoras(filtrados, 6, false);
+
+    return {
+      labels: arr.map(g => g.label),
+      valores: arr.map(g => g.vals.length ? Number((g.vals.reduce((a, b) => a + b, 0) / g.vals.length).toFixed(1)) : null),
+      tooltipsExtra: arr.map(g => g.vals.length
+        ? `${g.fechaFull} · Mín: ${Math.min(...g.vals).toFixed(1)}% · Máx: ${Math.max(...g.vals).toFixed(1)}%`
+        : `${g.fechaFull} · Sin lecturas válidas`),
+      tituloSerie: "Curva de humedad cada 6 horas (%) — Mes (Últimos 30 días)"
+    };
   }
 
   const zonaRecomendablePlugin = {
@@ -1415,24 +1580,23 @@
 
   function renderizarGrafico() {
     const ctx = document.getElementById("graficoHumedad").getContext("2d");
-    const ultimos = registros.slice(0, 50).reverse();
-    const labels = ultimos.map(r => r.hora);
-    const valores = ultimos.map(r => r.crudo < ADC_MINIMO_VALIDO ? null : r.humedad);
+    const serie = prepararSerieGrafico();
 
     if (chartInstancia) chartInstancia.destroy();
     chartInstancia = new Chart(ctx, {
       type: "line",
       data: {
-        labels: labels,
+        labels: serie.labels,
         datasets: [{
-          label: "Humedad del suelo (%)",
-          data: valores,
+          label: serie.tituloSerie,
+          data: serie.valores,
           borderColor: "#15803d",
           backgroundColor: "rgba(21, 128, 61, 0.14)",
           borderWidth: 2.5,
           tension: 0.25,
           fill: false,
-          pointRadius: 3.5,
+          spanGaps: false,
+          pointRadius: periodoGrafico === "mes" ? 2.5 : (serie.valores.length > 90 ? 1.5 : 3.5),
           pointBackgroundColor: "#15803d"
         }]
       },
@@ -1440,9 +1604,14 @@
         responsive: true,
         maintainAspectRatio: false,
         animation: { duration: modoActual === "sim" ? 200 : 450 },
+        interaction: { mode: "index", intersect: false },
         plugins: {
           tooltip: {
             callbacks: {
+              title: function(items) {
+                const idx = items[0]?.dataIndex ?? 0;
+                return serie.tooltipsExtra[idx] || items[0]?.label || "";
+              },
               label: function(context) {
                 return ` Humedad: ${context.parsed.y}%`;
               }
@@ -1451,12 +1620,18 @@
         },
         scales: {
           x: {
-            ticks: { maxRotation: 35, minRotation: 0, autoSkip: true, maxTicksLimit: 16 }
+            ticks: {
+              maxRotation: 30,
+              minRotation: 0,
+              autoSkip: true,
+              maxTicksLimit: 18
+            }
           },
           y: {
             min: 0,
             max: 100,
             ticks: {
+              stepSize: 10,
               callback: function(value) {
                 return value + "%";
               }
