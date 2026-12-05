@@ -633,7 +633,7 @@
     <!-- Píldoras clicables que abren cuadro flotante explicativo -->
     <div class="header-pills">
       <span id="badgeEstado" class="hpill hpill-info" onclick="mostrarExplicacionPill('estado', this)">Estación: Verificando...</span>
-      <span id="badgeSuelo" class="hpill hpill-info" onclick="mostrarExplicacionPill('suelo', this)">Tierra: Franca</span>
+      <span id="badgeSuelo" class="hpill hpill-info" onclick="mostrarExplicacionPill('suelo', this)">Suelo: Franca</span>
       <span id="pillVoltaje" class="hpill" onclick="mostrarExplicacionPill('voltaje', this)">Energía: -- V</span>
       <span id="pillRuido" class="hpill" onclick="mostrarExplicacionPill('ruido', this)">Cables: --</span>
       <span id="pillWifi" class="hpill" onclick="mostrarExplicacionPill('wifi', this)">Señal: --</span>
@@ -824,7 +824,7 @@
             <th>Fecha</th>
             <th>Hora</th>
             <th>Cultivo</th>
-            <th>Tipo de Tierra</th>
+            <th>Tipo de Suelo</th>
             <th>Humedad (%)</th>
             <th>Lectura Sensor</th>
             <th>Energía</th>
@@ -932,7 +932,7 @@
               : `La estación no envía datos nuevos (${conexion.textoTiempo}). Revisa si tiene batería cargada o si tu celular comparte Wi-Fi en banda 2.4 GHz.`)
       },
       suelo: {
-        titulo: "Tipo de Tierra Configurado",
+        titulo: "Tipo de Suelo Configurado",
         valor: NOMBRES_SUELO[r.suelo] || "Franca",
         desc: "Define cómo retiene e infiltra el agua tu terreno en Sánchez Carrión: la tierra gredosa (arcillosa) retiene más agua e infiltra lento; la arenosa infiltra rápido; la franca guarda un equilibrio ideal."
       },
@@ -1259,7 +1259,7 @@
       ? { enLinea: true, textoTiempo: "simulación" }
       : obtenerEstadoConexion(actual);
 
-    document.getElementById("badgeSuelo").textContent = "Tierra: " + (actual.suelo === 2 ? "Arenosa" : actual.suelo === 3 ? "Gredosa" : "Franca");
+    document.getElementById("badgeSuelo").textContent = "Suelo: " + (actual.suelo === 2 ? "Arenosa" : actual.suelo === 3 ? "Gredosa" : "Franca");
 
     const pVolt = document.getElementById("pillVoltaje");
     const pRuido = document.getElementById("pillRuido");
@@ -1653,7 +1653,7 @@
     if (registros.length === 0) return;
     const cultivo = document.getElementById("selectCultivo").value;
     const encabezados = [
-      "Fecha", "Hora", "Cultivo", "Tipo_Tierra", "Humedad_Pct",
+      "Fecha", "Hora", "Cultivo", "Tipo_Suelo", "Humedad_Pct",
       "Lectura_Sensor", "Energia_V", "Ruido_Cables", "Senal_dBm",
       "Calor_Caja_C", "Tiempo_Prendido_Seg", "Analisis_Suelo"
     ];
